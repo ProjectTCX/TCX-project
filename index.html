@@ -220,10 +220,9 @@ details[open] summary{margin-bottom:10px}
       <div class="grid4">
         <div style="grid-column:1/-1"><label for="nm">ชื่อพนักงาน (แสดงในสเตทเม้นต์)</label><input id="nm" type="text" placeholder="ชื่อ-นามสกุล"></div>
         <div><label for="sal">เงินเดือน (บาท)</label><input id="sal" type="number" inputmode="decimal" min="0"></div>
-        <div><label for="dv" id="dvl">หารวัน</label><input id="dv" type="text" readonly aria-readonly="true"></div>
+        <div><label for="sa">ค่ากะ (บาท/กะ) เฉพาะ A, N, A/N, A/N/M, N/M/A</label><input id="sa" type="number" inputmode="decimal" min="0"></div>
         <div><label for="hd">ชั่วโมงต่อวัน</label><input id="hd" type="number" inputmode="decimal" min="1"></div>
         <div><label for="mul">ตัวคูณโอที</label><input id="mul" type="number" inputmode="decimal" step="0.5" min="0"></div>
-        <div><label for="sa">ค่ากะ (บาท/กะ) เฉพาะ A, N, A/N, A/N/M, N/M/A</label><input id="sa" type="number" inputmode="decimal" min="0"></div>
       </div>
       <div class="note" id="rate"></div>
     </details>
@@ -456,6 +455,7 @@ async function loadSettings(){
       if(r.data)raw=r.data.data;
     }else{var t=localStorage.getItem('shift-settings');if(t)raw=JSON.parse(t)}
     if(raw)['name','sal','hd','mul','sa'].forEach(function(k){if(raw[k]!==undefined)S[k]=raw[k]});
+    S.dv=30;
   }catch(e){setStatus('โหลดการตั้งค่าไม่ได้',true)}
 }
 async function loadMonth(key){
@@ -496,7 +496,7 @@ var sTimer=null;
 function saveSettingsSoon(){
   clearTimeout(sTimer);
   sTimer=setTimeout(function(){
-    var body={name:S.name,sal:S.sal,hd:S.hd,mul:S.mul,sa:S.sa};
+    var body={name:S.name,sal:S.sal,dv:30,hd:S.hd,mul:S.mul,sa:S.sa};
     persist(async function(){
       if(store==='db'){
         var r=await sb.from('shift_settings').upsert({user_id:uid,data:body,updated_at:new Date().toISOString()});
@@ -506,11 +506,12 @@ function saveSettingsSoon(){
   },700);
 }
 
-/* ---------- calculation (cutoff 26 prev month - 25 current month) ---------- */
+/* ---------- calculation (cutoff 26 prev month - 25 current month, fixed base 30 days) ---------- */
 function calc(y,m){
   var p=prevYM(y,m);
   var prevDays=new Date(p.y,p.m+1,0).getDate();
-  var dv=(prevDays-26+1)+25;
+  var cycleDays=(prevDays-26+1)+25;
+  var dv=30;
   var hd=+S.hd||8,mul=(+S.mul===0||S.mul)?+S.mul:1.5,sal=+S.sal||0,sa=+S.sa||0;
   var hr=sal/dv/hd;
   var c={},rows=[],ot=0;
@@ -538,7 +539,7 @@ function calc(y,m){
   var otDays=rows.filter(function(r){return r.o>0}).length;
   var shortRange='26 '+THS[p.m]+' '+(p.y+543)+' – 25 '+THS[m]+' '+(y+543);
   var periodText='รอบวันที่ '+shortRange;
-  return {sa:sa,ad:ad,allow:allow,otDays:otDays,y:y,m:m,py:p.y,pm:p.m,shortRange:shortRange,periodText:periodText,sal:sal,dv:dv,hd:hd,mul:mul,hr:hr,c:c,rows:rows,ot:ot,pay:pay,ded:ded,tot:sal-ded+pay+allow,n:dv};
+  return {sa:sa,ad:ad,allow:allow,otDays:otDays,y:y,m:m,py:p.y,pm:p.m,shortRange:shortRange,periodText:periodText,sal:sal,dv:dv,cycleDays:cycleDays,hd:hd,mul:mul,hr:hr,c:c,rows:rows,ot:ot,pay:pay,ded:ded,tot:sal-ded+pay+allow,n:cycleDays};
 }
 
 /* ---------- main view ---------- */
@@ -584,10 +585,8 @@ function renderSummary(){
   KEYS.forEach(function(x){h+='<div class="'+CLS[x]+'"><small>'+x+'</small><b>'+v.c[x]+'</b></div>'});
   $('cnt').innerHTML=h;
   $('stt').textContent='สรุปเดือน '+TH[M]+' '+(Y+543);
-  $('stperiod').textContent=v.periodText+' ('+v.dv+' วัน)';
+  $('stperiod').textContent=v.periodText+' ('+v.cycleDays+' วัน)';
   $('oth_t').textContent=num(v.ot)+' ชม.';
-  $('dvl').textContent='หารวัน ('+v.shortRange+')';
-  $('dv').value=v.dv+' วัน';
   $('b1').textContent=fmt(v.sal);
   $('b2l').textContent='หักลาไม่รับค่าจ้าง ('+v.c.WOP+' วัน)';
   $('b2').textContent=v.ded>0?'-'+fmt(v.ded):'0';
@@ -658,7 +657,7 @@ function stmtHTML(v,C){
   var h='<div style="color:'+C.fg+'">';
   h+='<div style="font-size:12.5px;color:'+C.muted+'">สเตทเม้นต์ประจำเดือน</div>';
   h+='<div style="font-size:22px;font-weight:600;line-height:1.3">'+TH[v.m]+' '+(v.y+543)+'</div>';
-  h+='<div style="font-size:13px;color:'+C.muted+';margin-top:2px">'+v.periodText+' ('+v.dv+' วัน)</div>';
+  h+='<div style="font-size:13px;color:'+C.muted+';margin-top:2px">'+v.periodText+' ('+v.cycleDays+' วัน)</div>';
   h+='<div style="font-size:13.5px;color:'+C.muted+';margin:2px 0 14px">พนักงาน: '+esc(S.name||'-')+'</div>';
   h+='<div style="border:1px solid '+C.line+';border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:14px">';
   h+='<div style="display:flex;justify-content:space-between;padding:2px 0"><span style="color:'+C.muted+'">เงินเดือน</span><span>'+fmt(v.sal)+'</span></div>';
@@ -736,7 +735,7 @@ async function makeXlsx(v){
   put('A2',TH[v.m]+' '+(v.y+543)+' ('+v.periodText+')',{size:13,bold:true});
   put('A3','พนักงาน: '+(S.name||'-'),{color:'595959'});
   put('A5','ตั้งค่าการคำนวณ',{size:12,bold:true});
-  var inp=[['เงินเดือน (บาท)',v.sal,'#,##0'],['หารวัน ('+v.shortRange+')',v.dv,'0'],['ชั่วโมงทำงาน/วัน',v.hd,'0'],['ตัวคูณโอที',v.mul,'0.0#']];
+  var inp=[['เงินเดือน (บาท)',v.sal,'#,##0'],['หารวัน',v.dv,'0'],['ชั่วโมงทำงาน/วัน',v.hd,'0'],['ตัวคูณโอที',v.mul,'0.0#']];
   inp.forEach(function(r,i){var n=6+i;put('A'+n,r[0],{box:true});put('B'+n,r[1],{color:'0000FF',fmt:r[2],box:true,align:'right'})});
   put('A10','ค่าแรงต่อชั่วโมง (บาท)',{box:true});put('B10',{formula:'B6/B7/B8',result:v.hr},{fmt:'#,##0.00',box:true,align:'right'});
   put('A11','ค่าโอทีต่อชั่วโมง (บาท)',{box:true});put('B11',{formula:'B10*B9',result:v.hr*v.mul},{fmt:'#,##0.00',box:true,align:'right'});
